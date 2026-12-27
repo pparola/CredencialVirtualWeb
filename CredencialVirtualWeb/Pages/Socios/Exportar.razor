@@ -1,0 +1,226 @@
+@page "/exportar"
+
+@inject ISociosServicio _SociosServicio
+@inject ICategoriasServicio _CategoriasServicio
+@inject IEstacionamientosServicio _EstacionamientosServicio
+
+@inject Seteos _seteos
+@inject NavigationManager _navigationManager
+@inject IJSRuntime JS
+
+<div class="card">
+    <div class="card-header">
+        <div class="h3 text-center mb-0">Exportar</div>
+    </div>
+    <div class="card-body">
+
+        @if (Mensaje != string.Empty)
+        {
+            <div class="alert alert-danger">@Mensaje</div>
+        }
+
+        <div class="list-group">
+            <button type="button"
+                    disabled="@_procesando"
+                    @onclick="HandleReporteSociosHabilitados"
+                    class="list-group-item list-group-item-action d-flex align-items-center justify-content-between">
+                <span>
+                    <i class="bi bi-file-earmark-excel text-success me-2"></i>
+                    Reporte Socios Habilitados (Excel .xlsx)
+                </span>
+                <span class="badge bg-success">.xlsx</span>
+            </button>
+
+            <button type="button"
+                    disabled="@_procesando"
+                    @onclick="HandleReporteSociosHabilitadosCsv"
+                    class="list-group-item list-group-item-action d-flex align-items-center justify-content-between">
+                <span>
+                    <i class="bi bi-filetype-csv text-primary me-2"></i>
+                    Reporte Socios Habilitados (CSV para Excel)
+                </span>
+                <span class="badge bg-primary">.csv</span>
+            </button>
+        </div>
+
+        @if (MensajeImportandoArchivo != "")
+        {
+            <div class="alert alert-info mt-3 mb-0 d-flex align-items-center">
+                <div class="spinner-border spinner-border-sm me-2" role="status"></div>
+                <span>@MensajeImportandoArchivo</span>
+            </div>
+        }
+
+    </div>
+</div>
+
+@code {
+    private static readonly string[] ReportHeaders =
+    {
+        "Codigo", "Nombre", "Foto", "Habilitado", "Link", "Telefono", "Ult.Mod."
+    };
+
+    private static readonly double[] ReportColumnWidths =
+    {
+        10, 35, 15, 25, 50, 15, 15
+    };
+
+    private List<Socio>? socios { get; set; }
+    private string Mensaje { get; set; } = "";
+    private bool _procesando = false;
+
+    private class itemSocio
+    {
+        public string Codigo { get; set; } = "";
+        public string Nombre { get; set; } = "";
+        public string TieneFoto { get; set; } = "";
+        public string EstaHabilitado { get; set; } = "";
+        public string LinkInstalacion { get; set; } = "";
+        public string Telefono { get; set; } = "";
+        public string Modificacion { get; set; } = "";
+        public string Foto { get; set; } = "";
+    }
+
+    private List<itemSocio>? ListaSocios = null;
+    private string MensajeImportandoArchivo { get; set; } = "";
+
+    private static int ParseCodigoSortKey(string? codigo) =>
+        int.TryParse(codigo, out var n) ? n : int.MaxValue;
+
+    private async Task<string> EstaVigente(Socio socio)
+    {
+        var X = await _EstacionamientosServicio.LeerVigente(socio);
+        if (X != null)
+            return "Habilitado hasta " + Helpers.StoD(X.Hasta).ToString("dd/MM/yyyy");
+        return "No Habilitado";
+    }
+
+    private async Task<List<itemSocio>> CargarListadoSociosAsync()
+    {
+        MensajeImportandoArchivo = "Creando Listado de Socios...";
+        StateHasChanged();
+
+        socios = await _SociosServicio.Listar();
+        socios = socios
+            .OrderBy(X => ParseCodigoSortKey(X.Codigo))
+            .ThenBy(X => X.Codigo, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var resultado = new List<itemSocio>(socios.Count);
+        var url = (string.IsNullOrWhiteSpace(_seteos.PublicUrl) ? _navigationManager.BaseUri : _seteos.PublicUrl).TrimEnd('/') + "/";
+
+        foreach (var socio in socios)
+        {
+            var vigente = await EstaVigente(socio);
+
+            MensajeImportandoArchivo = "Procesando " + socio.Codigo;
+            StateHasChanged();
+
+            var id = await _SociosServicio.OntenerId(socio.Codigo ?? "");
+
+            resultado.Add(new itemSocio
+            {
+                Codigo = socio.Codigo ?? "",
+                Nombre = socio.Nombre ?? "",
+                TieneFoto = socio.TieneFoto ?? "",
+                Foto = socio.Foto ?? "",
+                EstaHabilitado = vigente,
+                LinkInstalacion = url + id,
+                Telefono = socio.Telefono ?? "",
+                Modificacion = socio.FModificacion ?? ""
+            });
+        }
+
+        resultado = resultado
+            .OrderBy(X => ParseCodigoSortKey(X.Codigo))
+            .ThenBy(X => X.Codigo, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        ListaSocios = resultado;
+        return resultado;
+    }
+
+    private static List<IReadOnlyList<string>> ToRows(List<itemSocio> items)
+    {
+        return items.Select(socio => (IReadOnlyList<string>)new[]
+        {
+            socio.Codigo,
+            socio.Nombre,
+            socio.Foto,
+            socio.EstaHabilitado,
+            socio.LinkInstalacion,
+            socio.Telefono,
+            socio.Modificacion
+        }).ToList();
+    }
+
+    private async Task HandleReporteSociosHabilitados()
+    {
+        if (_procesando) return;
+        _procesando = true;
+        Mensaje = "";
+
+        try
+        {
+            await Task.Delay(1);
+            var items = await CargarListadoSociosAsync();
+
+            MensajeImportandoArchivo = "Generando Archivo Excel (.xlsx)...";
+            StateHasChanged();
+
+            var rows = ToRows(items);
+            var bytes = ExcelHelper.CreateXlsxBytes(
+                sheetName: "Socios",
+                title: $"{_seteos.ClubNombre} - Reporte de Socios Habilitados",
+                headers: ReportHeaders,
+                rows: rows,
+                footerText: "Cantidad de Socios Habilitados " + items.Count,
+                columnWidths: ReportColumnWidths);
+
+            var nombreArchivo = "SociosHabilitados-" + DateTime.Now.ToString("dd-MM-yyyy-HH-mm") + ".xlsx";
+            await JS.SaveAs(nombreArchivo, bytes);
+        }
+        catch (Exception ex)
+        {
+            Mensaje = "Error al generar el reporte Excel: " + ex.Message;
+        }
+        finally
+        {
+            MensajeImportandoArchivo = "";
+            _procesando = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task HandleReporteSociosHabilitadosCsv()
+    {
+        if (_procesando) return;
+        _procesando = true;
+        Mensaje = "";
+
+        try
+        {
+            await Task.Delay(1);
+            var items = await CargarListadoSociosAsync();
+
+            MensajeImportandoArchivo = "Generando Archivo CSV...";
+            StateHasChanged();
+
+            var rows = ToRows(items);
+            var bytes = ExcelHelper.CreateCsvBytes(ReportHeaders, rows);
+
+            var nombreArchivo = "SociosHabilitados-" + DateTime.Now.ToString("dd-MM-yyyy-HH-mm") + ".csv";
+            await JS.SaveAs(nombreArchivo, bytes);
+        }
+        catch (Exception ex)
+        {
+            Mensaje = "Error al generar el reporte CSV: " + ex.Message;
+        }
+        finally
+        {
+            MensajeImportandoArchivo = "";
+            _procesando = false;
+            StateHasChanged();
+        }
+    }
+}

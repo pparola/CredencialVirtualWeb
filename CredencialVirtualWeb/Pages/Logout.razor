@@ -1,0 +1,18 @@
+@page "/logout"
+@inject Seteos _seteos
+@inject NavigationManager _navigationManager
+
+<div class="alert alert-danger">Saliendo...</div>
+
+@code {
+    protected override Task OnInitializedAsync()
+    {
+        _seteos.Usuario = "Anonimo";
+        _seteos.Perfil = "0";
+        _seteos.AdminPassword = string.Empty;
+
+        _navigationManager.NavigateTo("");
+        return base.OnInitializedAsync();
+    }
+
+}

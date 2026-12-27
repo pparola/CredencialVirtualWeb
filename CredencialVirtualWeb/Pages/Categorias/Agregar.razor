@@ -1,0 +1,142 @@
+@page "/categorias/agregar"
+
+@inject ICategoriasServicio _categoriaServicio
+@inject Seteos _seteos
+@inject NavigationManager _navigationManager
+
+@if (_sinPermiso)
+{
+    <div class="alert alert-danger">@Mensaje</div>
+}
+else
+{
+    <div class="card">
+        <div class="card-header">
+            <div class="h3 text-center mb-0">Agregar Categoría</div>
+        </div>
+
+        <div class="card-body">
+            @if (!string.IsNullOrEmpty(Mensaje))
+            {
+                <div class="alert alert-danger" style="white-space: pre-line;">@Mensaje</div>
+            }
+
+            <div class="row mb-3">
+                <label class="col-sm-2 col-form-label">Código</label>
+                <div class="col-sm-10">
+                    <input type="text" class="form-control" @bind-value="@categoria.Codigo" required />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-2 col-form-label">Nombre</label>
+                <div class="col-sm-10">
+                    <input type="text" class="form-control" @bind-value="@categoria.Nombre" required />
+                </div>
+            </div>
+
+            <div class="row mb-3 align-items-center">
+                <label class="col-sm-2 col-form-label" for="chkEstacionamiento">Estacionamiento</label>
+                <div class="col-sm-10">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="chkEstacionamiento" @bind="@categoria.PuedeEstacionar" />
+                        <label class="form-check-label" for="chkEstacionamiento">
+                            @(categoria.PuedeEstacionar ? "Habilitado" : "No habilitado")
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card-footer d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-secondary" disabled="@_procesando" @onclick="@Cancelar">
+                <i class="bi bi-x-lg me-1"></i>Cancelar
+            </button>
+            <button type="button" class="btn btn-primary" disabled="@_procesando" @onclick="@Aceptar">
+                @if (_procesando)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                }
+                else
+                {
+                    <i class="bi bi-check-lg me-1"></i>
+                }
+                Aceptar
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    private Categoria categoria { get; set; } = new Categoria();
+    private string Mensaje { get; set; } = "";
+    private bool _sinPermiso = false;
+    private bool _procesando = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (_seteos.Usuario == "Anonimo")
+        {
+            _sinPermiso = true;
+            Mensaje = "No tiene permiso de Ingreso a esta tarea!";
+        }
+        await base.OnInitializedAsync();
+    }
+
+    private async Task Aceptar()
+    {
+        if (_procesando) return;
+        _procesando = true;
+        bool paso = true;
+        Mensaje = string.Empty;
+
+        try
+        {
+            categoria.Codigo = (categoria.Codigo ?? "").Trim();
+            categoria.Nombre = (categoria.Nombre ?? "").Trim();
+
+            if (string.IsNullOrWhiteSpace(categoria.Codigo))
+            {
+                Mensaje += "Código incorrecto!\n";
+                paso = false;
+            }
+
+            if (string.IsNullOrWhiteSpace(categoria.Nombre))
+            {
+                Mensaje += "Nombre incorrecto!\n";
+                paso = false;
+            }
+
+            if (paso)
+            {
+                var categoriaEncontrada = await _categoriaServicio.Leer(categoria.Codigo);
+                if (categoriaEncontrada != null)
+                {
+                    Mensaje += "Código repetido!\n";
+                    paso = false;
+                }
+            }
+
+            if (paso)
+            {
+                string? clave = await _categoriaServicio.Agregar(categoria);
+                if (string.IsNullOrEmpty(clave))
+                {
+                    Mensaje += "No se pudo guardar la categoría!\n";
+                    paso = false;
+                }
+            }
+
+            if (paso)
+            {
+                _navigationManager.NavigateTo("/categorias");
+            }
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    private void Cancelar() => _navigationManager.NavigateTo("/categorias");
+}

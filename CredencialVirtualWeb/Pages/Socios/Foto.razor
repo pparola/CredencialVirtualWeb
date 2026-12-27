@@ -1,0 +1,176 @@
+@page "/socios/foto/{codigo}"
+@inject ISociosServicio _socioServicio
+@inject NavigationManager _navigationManager
+@inject Seteos _seteos
+@inject HttpClient _http
+
+<h3>Foto</h3>
+
+@if (Mensaje != string.Empty)
+{
+    <div class="alert alert-danger">@Mensaje</div>
+}
+else
+{
+    <div class="card">
+        <div class="card-header ">
+            <div class="h3 text-center">
+                <p>Foto del Socio</p>
+            </div>
+        </div>
+
+        <div class="card-body">
+
+            @if (Mensaje != string.Empty)
+            {
+                <div class="alert alert-danger">@Mensaje</div>
+            }
+
+            <div class="row mb-3">
+                <label class="col-sm-2 col-form-label">Codigo</label>
+                <div class="col-sm-10">
+                    <input type="number" class="form-control" @bind-value="@socio.Codigo" disabled>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-2 col-form-label">Nombre</label>
+                <div class="col-sm-10">
+                    <input type="text" class="form-control" @bind-value="@socio.Nombre">
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-2 col-form-label">Link Foto</label>
+                <div class="col-sm-8">
+                    <input type="text" class="form-control" @bind-value="@socio.Foto" >
+                </div>
+                <div class="col-sm-2">
+                    <button class="btn btn-warning" @onclick="GuardarLinkFoto">Guardar</button>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-2 col-form-label">Foto</label>
+                <div class="col-sm-10">
+
+                    <InputFile class="form-control" MaxBufferSize="@(5*1024*1024)" OnChange="GuardarFoto"></InputFile>
+                    @if (status != "")
+                    {
+                        <p>@status</p>
+                    }
+                </div>
+                
+            </div>
+            
+
+        </div>
+        <div class="card-footer text-end">
+            <button class="btn btn-secondary" @onclick="Cancelar" >Cancelar</button>
+        </div>
+
+    </div>
+}
+
+
+
+@code {
+    [Parameter]
+    public string? codigo { get; set; }
+    private string Mensaje { get; set; } = "";
+    private Socio socio { get; set; } = new Socio();
+    private string status { get; set; } = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if(codigo==null)
+        {
+            Mensaje = "El Usuario no esta Registrado";
+        }
+        if (_seteos.Usuario == "Anonimo")
+        {
+            Mensaje = "No tiene permiso de Ingreso a esta tarea!";
+        }
+
+        if(codigo != null)
+        {
+            socio = await _socioServicio.Leer(codigo) ?? new Socio();
+        }
+
+    }
+
+
+    private async Task GuardarLinkFoto()
+    {
+        await Task.Delay(1);
+        if(socio.Foto != "")
+        {
+            await _socioServicio.Modificar(socio);
+        }
+        socio = await _socioServicio.Leer(socio.Codigo) ?? new Socio();
+    }
+
+
+
+    private async Task GuardarFoto(InputFileChangeEventArgs args)
+    {
+
+        var files = args.GetMultipleFiles();
+        var file = files.FirstOrDefault();
+
+        if (file != null)
+        {
+
+            try
+            {
+                IBrowserFile imgFile = file;
+                string imageType = imgFile.ContentType;
+
+                var resizedImageFile = await imgFile.RequestImageFileAsync(imageType, 300, 300);
+                var msbit = new byte[resizedImageFile.Size];
+                await resizedImageFile.OpenReadStream().ReadAsync(msbit);
+                Stream ms = new MemoryStream(msbit);
+
+                // Stream ms = new MemoryStream();
+                // await file.OpenReadStream(maxAllowedSize: 5 * 1024 * 1024).CopyToAsync(ms);
+                ms.Position = 0;
+
+                var auth = new FirebaseAuthProvider(new FirebaseConfig(_seteos.StorageApiKey));
+                var a = await auth.SignInWithEmailAndPasswordAsync(_seteos.StorageEmail, _seteos.StoragePassword);
+
+                var cancellation = new CancellationTokenSource();
+
+                var task = await new FirebaseStorage(
+                    _seteos.StorageBucket,
+                    new FirebaseStorageOptions
+                    {
+                        AuthTokenAsyncFactory = () => Task.FromResult(a.FirebaseToken),
+                        ThrowOnCancel = true,
+                    })
+                    .Child( file.Name)
+                    .PutAsync(ms,cancellation.Token);
+
+                // task.Progress.ProgressChanged += (s, e) => status = ($"Progress: {e.Percentage} %");
+
+                status = "Foto Subida en servidor:" + task;
+
+                socio.Foto = task;
+                await _socioServicio.Modificar(socio);
+                Cancelar();
+
+            }
+            catch(Exception e)
+            {
+                status = e.Message;
+            }
+
+        }
+    }
+
+    private void Cancelar()
+    {
+        _navigationManager.NavigateTo("/socios/estacionamiento/" + codigo);
+    }
+
+
+}

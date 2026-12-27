@@ -1,0 +1,188 @@
+@page "/socios/estacionamiento/{codigo}"
+
+@inject ISociosServicio _sociosServicio
+@inject ICategoriasServicio _categoriasServicio
+@inject IActividadesServicio _actividadesServicio
+@inject IEstacionamientosServicio _estacionamientosServicio
+
+
+@inject Seteos _seteos
+@inject NavigationManager _navigationManager
+
+@if (Mensaje != string.Empty)
+{
+    <div class="alert alert-danger">@Mensaje</div>
+}
+else
+{
+
+    @if (socio == null)
+    {
+        <div class="alert alert-danger">Cargando...</div>
+    }
+    else
+    {
+        <div class="card">
+            <div class="card-header ">
+                <div class="h3 text-center">
+                    <p>Estacionamiento Socio</p>
+                </div>
+            </div>
+
+            <div class="card-body">
+
+                @if (Mensaje != string.Empty)
+                {
+                    <div class="alert alert-danger">@Mensaje</div>
+                }
+
+                <div class="row mb-3">
+                    <label class="col-sm-2 col-form-label">Codigo</label>
+                    <div class="col-sm-10">
+                        <input type="number" class="form-control" @bind-value="@socio.Codigo" disabled>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <label class="col-sm-2 col-form-label">Nombre</label>
+                    <div class="col-sm-10">
+                        <input type="text" class="form-control" @bind-value="@socio.Nombre" disabled>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <label class="col-sm-2 col-form-label">Telefono</label>
+                    <div class="col-sm-10">
+                        <input type="text" class="form-control" @bind-value="@socio.Telefono" disabled>
+                    </div>
+                </div>
+
+
+                <div class="row mb-3">
+                    <label class="col-sm-2 col-form-label">Foto</label>
+                    <div class="col-sm-8">
+                        <img src="@socio.Foto" class="img-thumbnail" width="200">
+                    </div>
+                    <div class="col-sm-2">
+                        <button class="btn btn-success w-100" @onclick="@TomarFoto">Tomar Foto</button>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <label class="col-sm-2 col-form-label">Estacionamiento</label>
+                    <div class="col-sm-8">
+                        <input type="text" class="form-control" @bind-value="@Vigente" disabled>
+                    </div>
+                    <div class="col-sm-2">
+
+                        @if (Vigente == "No Habilitado")
+                        {
+                            <button class="btn btn-success w-100" @onclick="@Habilitar">Habilitar</button>
+                        }
+                        else
+                        {
+                            <button class="btn btn-danger w-100" @onclick="@InHabilitar">Inhabilitar</button>
+                        }
+
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <label class="col-sm-2 col-form-label">Id Instalacion</label>
+                    <div class="col-sm-10">
+                        <input type="text" class="form-control" @bind-value="@Id" disabled>
+                    </div>
+                </div>
+
+
+            </div>
+            <div class="card-footer text-end">
+                <button class="btn btn-secondary" @onclick="@Cancelar">Cerrar</button>
+            </div>
+
+        </div>
+    }
+}
+
+
+@code {
+    [Parameter]
+    public string codigo { get; set; } = string.Empty;
+
+    private Socio socio { get; set; } = new Socio();
+    private DateTime Nacimiento { get; set; } = DateTime.Now.Date;
+    private string Mensaje { get; set; } = "";
+    private string Vigente { get; set; } = "No Habilitado";
+
+    private string Id { get; set; } = "";
+
+
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_seteos.Usuario == "Anonimo")
+        {
+            Mensaje = "No tiene permiso de Ingreso a esta tarea!";
+        }
+
+
+        var registro = await _sociosServicio.Leer(codigo);
+        if (registro != null) socio = registro;
+
+        var X = await _estacionamientosServicio.LeerVigente(socio);
+        if (X != null)
+            Vigente = "Habilitado hasta " + Helpers.StoD(X.Hasta).ToString("dd/MM/yyyy");
+        else
+            Vigente = "No Habilitado";
+
+        var id = await _sociosServicio.OntenerId(codigo);
+        var url = (string.IsNullOrWhiteSpace(_seteos.PublicUrl) ? _navigationManager.BaseUri : _seteos.PublicUrl).TrimEnd('/') + "/";
+        Id = url + id;
+    }
+
+    private async Task Habilitar()
+    {
+        Mensaje = string.Empty;
+
+        await _estacionamientosServicio.AgregarVigente(socio);
+
+        var X = await _estacionamientosServicio.LeerVigente(socio);
+        if (X != null)
+            Vigente = "Habilitado hasta " + Helpers.StoD(X.Hasta).ToString("dd/MM/yyyy");
+        else
+            Vigente = "No Habilitado";
+
+    }
+
+    private async Task InHabilitar()
+    {
+        Mensaje = string.Empty;
+
+        var X = await _estacionamientosServicio.LeerVigente(socio);
+        if (X != null)
+            await _estacionamientosServicio.EliminarVigente(socio);
+
+        X = await _estacionamientosServicio.LeerVigente(socio);
+        if (X != null)
+            Vigente = "Habilitado hasta " + Helpers.StoD(X.Hasta).ToString("dd/MM/yyyy");
+        else
+            Vigente = "No Habilitado";
+    }
+
+    private void TomarFoto()
+    {
+        Mensaje = string.Empty;
+
+        _navigationManager.NavigateTo("/socios/foto/" + codigo);
+    }
+
+    private void Cancelar()
+    {
+        _navigationManager.NavigateTo("/socios");
+    }
+}
+
+
+
+
+

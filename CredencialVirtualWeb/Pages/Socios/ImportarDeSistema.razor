@@ -1,0 +1,614 @@
+@page "/importar"
+
+@inject ISociosServicio _SociosServicio
+@inject ICategoriasServicio _CategoriasServicio
+@inject IEstacionamientosServicio _EstacionamientosServicio
+
+@inject Seteos _seteos
+@inject NavigationManager _navigationManager
+@inject IJSRuntime JS
+
+<div class="card">
+    <div class="card-header ">
+        <div class="h3 text-center">
+            <p>Importar de Sistema</p>
+        </div>
+        <div class="card-body">
+
+            @if (Mensaje != string.Empty)
+            {
+                <div class="alert alert-danger">@Mensaje</div>
+            }
+
+            <div class="row mb-3">
+                <label class="col-md-6 col-form-label">Importar Saldos de Socios del sistema</label>
+                <div class="col">
+                    <InputFile class="form-control" MaxBufferSize="@(5*1024*1024)" OnChange="HandleSaldosFile"></InputFile>
+                </div>
+            </div>
+
+            @*
+            <div class="row mb-3">
+                <label class="col-md-6 col-form-label">Importar Jugadores</label>
+                <div class="col">
+                    <InputFile class="form-control" MaxBufferSize="@(5*1024*1024)" OnChange="HandleJugadoresFile"></InputFile>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-md-6 col-form-label">Importar Socios del sistema</label>
+                <div class="col">
+                    <InputFile class="form-control" MaxBufferSize="@(5*1024*1024)" OnChange="HandleSociosFile"></InputFile>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-md-6 col-form-label">Modificar Socios Masivo</label>
+                <div class="col">
+                    <button class="btn btn-info" @onclick="HandleModificarSocios">Modificar Socios</button>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-md-6 col-form-label">Importar Fotos de Socios</label>
+                <div class="col">
+                    <InputFile class="form-control" MaxBufferSize="@(5*1024*1024)" OnChange="HandleFotosFile"></InputFile>
+                </div>
+            </div>
+            *@
+
+            @if (MensajeImportandoArchivo != "")
+            {
+                <div class="alert alert-success row mb-3">@MensajeImportandoArchivo</div>
+            }
+
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<Socio>? socios { get; set; }
+    private string Mensaje { get; set; } = "";
+    private string MensajeImportandoArchivo { get; set; } = "";
+
+    private int intToString(string valor)
+    {
+        int respuesta = 0;
+        if (valor.Trim() == "")
+        {
+            valor = "0";
+        }
+        try
+        {
+            respuesta = int.Parse(valor);
+        }
+        catch
+        {
+            respuesta = 0;
+        }
+        return respuesta;
+    }
+
+    private string ObtenerSocio(string valor)
+    {
+        int inicio, fin;
+        inicio = valor.IndexOf('(');
+        fin = valor.IndexOf('-', inicio);
+        if (inicio == -1 || fin == -1)
+            return "";
+        else
+            return valor.Substring(inicio + 1, fin - inicio - 1);
+    }
+
+    private static async Task<ExcelSheetReader> LeerPlanillaAsync(IBrowserFile file)
+    {
+        long maxSize = Math.Max(file.Size, 20 * 1024 * 1024);
+        using Stream stream = file.OpenReadStream(maxSize);
+        using var streamExcel = new MemoryStream();
+        await stream.CopyToAsync(streamExcel);
+        return ExcelSheetReader.FromStream(streamExcel);
+    }
+
+    private async Task HandleModificarSocios()
+    {
+        await Task.Delay(1);
+        socios = await _SociosServicio.Listar();
+        socios = socios.Where(X => X.Categoria == "ENTRENADORES").OrderBy(X => int.Parse(X.Codigo)).ToList();
+
+        foreach (var socio in socios)
+        {
+            socio.Actividad = "ENTRENADOR";
+            await _SociosServicio.Modificar(socio);
+            MensajeImportandoArchivo = "Modificando Socio:" + socio.Codigo;
+            StateHasChanged();
+        }
+        MensajeImportandoArchivo = "";
+        StateHasChanged();
+        _navigationManager.NavigateTo("/Administracion");
+    }
+
+    private async Task HandleJugadoresFile(InputFileChangeEventArgs e)
+    {
+        await Task.Delay(1);
+        var files = e.GetMultipleFiles();
+        var file = files.FirstOrDefault();
+
+        if (file == null) return;
+
+        MensajeImportandoArchivo = "Leyendo Archivo Excel...";
+        StateHasChanged();
+
+        try
+        {
+            var sheet = await LeerPlanillaAsync(file);
+
+            Socio socio;
+            string Anio, Mes, Dia;
+            int Fila = 2;
+            string Celda = "";
+            string valor;
+            string idFoto;
+            string foto;
+            bool Grabar;
+
+            while (true)
+            {
+                Grabar = true;
+                socio = new Socio();
+
+                // Codigo
+                Celda = "A" + Fila.ToString();
+                if (sheet.GetCellValue(Celda) == "")
+                {
+                    break;
+                }
+                socio.Codigo = sheet.GetCellValue(Celda);
+
+                MensajeImportandoArchivo = "Procesando Socio " + socio.Codigo;
+                StateHasChanged();
+
+                // dni
+                Celda = "E" + Fila.ToString();
+                socio.Dni = sheet.GetCellValue(Celda);
+
+                var socioEncontradoPorCodigo = await _SociosServicio.Leer(socio.Codigo);
+                if (socioEncontradoPorCodigo != null)
+                    Grabar = false;
+
+                var socioEncontradoPorDni = await _SociosServicio.LeerXDni(socio.Dni);
+                if (socioEncontradoPorDni != null)
+                    Grabar = false;
+
+                if (Grabar)
+                {
+                    // nombre
+                    Celda = "C" + Fila.ToString();
+                    socio.Nombre = sheet.GetCellValue(Celda);
+
+                    Celda = "D" + Fila.ToString();
+                    socio.Nombre = socio.Nombre + " " + sheet.GetCellValue(Celda);
+
+                    // celular
+                    Celda = "G" + Fila.ToString();
+                    socio.Telefono = sheet.GetCellValue(Celda);
+
+                    // categoria
+                    socio.Categoria = "JUGADORES";
+                    // actividad
+                    socio.Actividad = "NINGUNA";
+
+                    // falta
+                    socio.FAlta = DateTime.Now.ToString("yyyy-MM-dd hh:mm");
+                    // fmodificacion
+                    socio.FModificacion = DateTime.Now.ToString("yyyy-MM-dd hh:mm");
+
+                    // foto
+                    socio.Foto = "";
+                    Celda = "F" + Fila.ToString();
+                    foto = sheet.GetCellValue(Celda);
+                    if (foto.Trim() != "")
+                    {
+                        idFoto = foto.Substring(33);
+                        foto = "https://drive.google.com/uc?export=view&id=" + idFoto + "";
+                        socio.Foto = foto;
+                    }
+
+                    // usuario
+                    socio.Usuario = _seteos.Usuario;
+
+                    // Email
+                    Celda = "B" + Fila.ToString();
+                    socio.Mail = sheet.GetCellValue(Celda);
+
+                    // fNacimiento
+                    Celda = "H" + Fila.ToString();
+                    valor = sheet.GetCellValue(Celda);
+                    if (valor.Trim() == "")
+                    {
+                        socio.Nacimiento = "1900-01-01 00:00";
+                    }
+                    else
+                    {
+                        var X = valor.Split("/");
+                        Dia = int.Parse(X[0]).ToString("00");
+                        Mes = int.Parse(X[1]).ToString("00");
+                        Anio = int.Parse(X[2]).ToString("0000");
+                        socio.Nacimiento = Anio + "-" + Mes + "-" + Dia + " 00:00";
+                    }
+
+                    await _SociosServicio.Agregar(socio);
+                }
+                else // el socio existe
+                {
+                    if (socioEncontradoPorCodigo != null)
+                    {
+                        Grabar = false;
+                        if (socioEncontradoPorCodigo.Foto == "")
+                        {
+                            Celda = "F" + Fila.ToString();
+                            foto = sheet.GetCellValue(Celda);
+                            if (foto.Trim() != "")
+                            {
+                                idFoto = foto.Substring(33);
+                                foto = "https://drive.google.com/uc?export=view&id=" + idFoto + "";
+                                socioEncontradoPorCodigo.Foto = foto;
+                                Grabar = true;
+                            }
+                        }
+                        if (socioEncontradoPorCodigo.Telefono == "")
+                        {
+                            Celda = "G" + Fila.ToString();
+                            socioEncontradoPorCodigo.Telefono = sheet.GetCellValue(Celda);
+                            Grabar = true;
+                        }
+                        if (Grabar)
+                        {
+                            socioEncontradoPorCodigo.FModificacion = DateTime.Now.ToString("yyyy-MM-dd hh:mm");
+                            await _SociosServicio.Modificar(socioEncontradoPorCodigo);
+                        }
+                    }
+                }
+                Fila++;
+            }
+        }
+        catch (Exception err)
+        {
+            Mensaje = err.Message;
+        }
+
+        MensajeImportandoArchivo = "";
+        StateHasChanged();
+
+        _navigationManager.NavigateTo("/Administracion");
+    }
+
+    private async Task HandleSociosFile(InputFileChangeEventArgs e)
+    {
+        await Task.Delay(1);
+
+        var files = e.GetMultipleFiles();
+        var file = files.FirstOrDefault();
+
+        if (file == null) return;
+
+        MensajeImportandoArchivo = "Leyendo Archivo Excel...";
+        StateHasChanged();
+
+        try
+        {
+            var sheet = await LeerPlanillaAsync(file);
+
+            Socio socio;
+            Categoria categoria;
+
+            string Anio, Mes, Dia;
+            int Fila = 2;
+            string Celda = "";
+            string valor;
+
+            while (true)
+            {
+                Celda = "A" + Fila.ToString();
+                if (sheet.GetCellValue(Celda) == "")
+                {
+                    break;
+                }
+                MensajeImportandoArchivo = "Procesando Socio " + sheet.GetCellValue(Celda);
+                StateHasChanged();
+
+                // categoria
+                Celda = "E" + Fila.ToString();
+                categoria = new Categoria
+                {
+                    Codigo = sheet.GetCellValue(Celda),
+                    Nombre = sheet.GetCellValue(Celda)
+                };
+
+                if (categoria.Codigo.Contains("Activo") || categoria.Codigo.Contains("Benefa"))
+                {
+                    var resultado = await _CategoriasServicio.Leer(categoria.Codigo);
+                    if (resultado == null)
+                    {
+                        await _CategoriasServicio.Agregar(categoria);
+                    }
+
+                    // socio
+                    socio = new Socio();
+                    // codigo
+                    Celda = "A" + Fila.ToString();
+                    socio.Codigo = sheet.GetCellValue(Celda).Split("-")[0];
+
+                    // nombre
+                    Celda = "C" + Fila.ToString();
+                    socio.Nombre = sheet.GetCellValue(Celda);
+                    Celda = "D" + Fila.ToString();
+                    socio.Nombre = socio.Nombre + " " + sheet.GetCellValue(Celda);
+                    // categoria
+                    socio.Categoria = categoria.Codigo;
+                    // actividad
+                    socio.Actividad = "NINGUNA";
+                    // dni
+                    Celda = "O" + Fila.ToString();
+                    socio.Dni = sheet.GetCellValue(Celda);
+                    // falta
+                    Celda = "R" + Fila.ToString();
+                    valor = sheet.GetCellValue(Celda);
+                    Dia = valor.Substring(0, 2);
+                    Mes = valor.Substring(3, 2);
+                    Anio = valor.Substring(6, 4);
+                    socio.FAlta = Anio + "-" + Mes + "-" + Dia + " 00:00";
+                    // fmodificacion
+                    socio.FModificacion = DateTime.Now.ToString("yyyy-MM-dd hh:mm");
+                    // foto
+                    socio.Foto = "";
+                    // usuario
+                    socio.Usuario = _seteos.Usuario;
+                    // Email
+                    Celda = "J" + Fila.ToString();
+                    socio.Mail = sheet.GetCellValue(Celda);
+                    // fNacimiento
+                    Celda = "P" + Fila.ToString();
+                    valor = sheet.GetCellValue(Celda);
+                    if (valor.Trim() == "")
+                    {
+                        socio.Nacimiento = "1900-01-01 00:00";
+                    }
+                    else
+                    {
+                        Dia = valor.Substring(0, 2);
+                        Mes = valor.Substring(3, 2);
+                        Anio = valor.Substring(6, 4);
+                        socio.Nacimiento = Anio + "-" + Mes + "-" + Dia + " 00:00";
+                    }
+
+                    var socioEncontrado = await _SociosServicio.Leer(socio.Codigo);
+                    if (socioEncontrado == null)
+                    {
+                        await _SociosServicio.Agregar(socio);
+                    }
+                }
+
+                Fila++;
+            }
+        }
+        catch (Exception err)
+        {
+            Mensaje = err.Message;
+        }
+
+        MensajeImportandoArchivo = "";
+        StateHasChanged();
+
+        _navigationManager.NavigateTo("/Administracion");
+    }
+
+    private async Task HandleFotosFile(InputFileChangeEventArgs e)
+    {
+        await Task.Delay(1);
+
+        var files = e.GetMultipleFiles();
+        var file = files.FirstOrDefault();
+
+        if (file == null) return;
+
+        MensajeImportandoArchivo = "Leyendo Archivo Excel...";
+        StateHasChanged();
+
+        try
+        {
+            var sheet = await LeerPlanillaAsync(file);
+
+            Socio? socio;
+
+            int Fila = 2;
+            string Celda = "";
+            string nroDni;
+            string idFoto;
+            string telefono;
+            string foto;
+
+            while (true)
+            {
+                Celda = "A" + Fila.ToString();
+                if (sheet.GetCellValue(Celda) == "")
+                {
+                    break;
+                }
+                Celda = "C" + Fila.ToString();
+                MensajeImportandoArchivo = "Procesando Socio " + sheet.GetCellValue(Celda);
+                StateHasChanged();
+
+                Celda = "D" + Fila.ToString();
+                nroDni = sheet.GetCellValue(Celda);
+
+                socio = await _SociosServicio.LeerXDni(nroDni);
+                if (socio != null)
+                {
+                    Celda = "E" + Fila.ToString();
+                    foto = sheet.GetCellValue(Celda);
+                    if (foto.Trim() != "")
+                    {
+                        idFoto = foto.Substring(33);
+                        foto = "https://drive.google.com/uc?export=view&id=" + idFoto + "";
+                        if (socio.Foto != foto)
+                        {
+                            socio.Foto = foto;
+                            await _SociosServicio.Modificar(socio);
+                        }
+                    }
+                    Celda = "F" + Fila.ToString();
+                    telefono = sheet.GetCellValue(Celda);
+                    if (socio.Telefono.Trim() != telefono.Trim())
+                    {
+                        socio.Telefono = telefono;
+                        await _SociosServicio.Modificar(socio);
+                    }
+                }
+                else
+                {
+                    Console.WriteLine("Socio " + nroDni + " No Encontrado!");
+                }
+
+                Fila++;
+            }
+        }
+        catch (Exception err)
+        {
+            Mensaje = err.Message;
+        }
+
+        MensajeImportandoArchivo = "";
+        StateHasChanged();
+
+        _navigationManager.NavigateTo("/Administracion");
+    }
+
+    private async Task HandleSaldosFile(InputFileChangeEventArgs e)
+    {
+        await Task.Delay(1);
+
+        var files = e.GetMultipleFiles();
+        var file = files.FirstOrDefault();
+
+        if (file == null) return;
+
+        MensajeImportandoArchivo = "Leyendo Archivo Excel...";
+        StateHasChanged();
+
+        try
+        {
+            var sheet = await LeerPlanillaAsync(file);
+
+            Socio? socio;
+            CredencialVirtualWeb.Shared.Estacionamiento? estacionamiento;
+
+            int Fila = 2;
+            string Celda = "";
+            string valor;
+            string nroSocio;
+
+            string categoria;
+            string acuerdoDePago;
+            string formaDePago;
+            string mesVignte;
+            string mesAnterior;
+            string saldo;
+
+            int dia = DateTime.Now.Day;
+            bool Vigente;
+
+            while (true)
+            {
+                Celda = "A" + Fila.ToString();
+                if (sheet.GetCellValue(Celda) == "")
+                {
+                    break;
+                }
+                MensajeImportandoArchivo = "Procesando Socio " + sheet.GetCellValue(Celda);
+                StateHasChanged();
+
+                valor = sheet.GetCellValue(Celda);
+                nroSocio = ObtenerSocio(valor);
+
+                socio = await _SociosServicio.Leer(nroSocio);
+                if (socio != null)
+                {
+                    Celda = "B" + Fila.ToString(); categoria = sheet.GetCellValue(Celda);
+                    Celda = "D" + Fila.ToString(); acuerdoDePago = sheet.GetCellValue(Celda);
+                    Celda = "E" + Fila.ToString(); formaDePago = sheet.GetCellValue(Celda);
+                    Celda = "F" + Fila.ToString(); mesVignte = sheet.GetCellValue(Celda);
+                    Celda = "G" + Fila.ToString(); mesAnterior = sheet.GetCellValue(Celda);
+                    Celda = "Q" + Fila.ToString(); saldo = sheet.GetCellValue(Celda);
+
+                    // presumo que no tiene la cuota al dia!
+                    Vigente = false;
+
+                    if (!Vigente)
+                    {
+                        if (acuerdoDePago.ToLower() == "si")
+                        {
+                            Vigente = true;
+                        }
+                    }
+
+                    if (!Vigente)
+                    {
+                        int saldoInt = intToString(saldo);
+                        int mesVigenteInt = intToString(mesVignte);
+                        int mesAnteriorInt = intToString(mesAnterior);
+                        int deuda2meses = mesVigenteInt + mesAnteriorInt;
+
+                        if (formaDePago.Contains("Débito"))
+                        {
+                            if (saldoInt <= deuda2meses)
+                            {
+                                Vigente = true;
+                            }
+                        }
+                        else
+                        {
+                            if ((saldoInt <= mesVigenteInt) && dia <= 12)
+                            {
+                                Vigente = true;
+                            }
+                            else if (mesVigenteInt <= 10)
+                            {
+                                Vigente = true;
+                            }
+                        }
+                    }
+
+                    estacionamiento = await _EstacionamientosServicio.LeerVigente(socio);
+                    estacionamiento = null;
+
+                    if (!Vigente)
+                    {
+                        if (estacionamiento == null)
+                        {
+                            await _EstacionamientosServicio.Limpiar(socio);
+                        }
+                    }
+                    else // esta vigente
+                    {
+                        if (estacionamiento == null)
+                        {
+                            await _EstacionamientosServicio.Limpiar(socio);
+                            await _EstacionamientosServicio.AgregarVigente(socio);
+                        }
+                    }
+                }
+
+                Fila++;
+            }
+        }
+        catch (Exception err)
+        {
+            Mensaje = err.Message;
+        }
+
+        MensajeImportandoArchivo = "";
+        StateHasChanged();
+
+        _navigationManager.NavigateTo("/Administracion");
+    }
+}

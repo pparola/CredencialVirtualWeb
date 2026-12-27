@@ -1,0 +1,233 @@
+@page "/admin/correo"
+
+@inject IMailServicio _mailServicio
+@inject Seteos _seteos
+
+<PageTitle>Configuración de Correo SMTP</PageTitle>
+
+@if (!_seteos.EsAdmin)
+{
+    <div class="alert alert-danger">
+        <i class="bi bi-shield-lock me-2"></i>
+        Acceso restringido exclusivamente a administradores (perfiles SuperUsuario 9 y Administración 8).
+    </div>
+}
+else
+{
+    <div class="card">
+        <div class="card-header">
+            <div class="h3 text-center mb-0">Configuración de Correo (Gmail SMTP)</div>
+        </div>
+
+        <div class="card-body">
+            @if (_cargando)
+            {
+                <div class="alert alert-info mb-0">Cargando configuración actual...</div>
+            }
+            else
+            {
+                @if (!string.IsNullOrEmpty(_error))
+                {
+                    <div class="alert alert-danger">@_error</div>
+                }
+                @if (!string.IsNullOrEmpty(_exito))
+                {
+                    <div class="alert alert-success">@_exito</div>
+                }
+
+                <div class="alert @(_configurado ? "alert-success" : "alert-warning") mb-3">
+                    <strong>Estado:</strong>
+                    @if (_configurado)
+                    {
+                        <span>Configurado y activo (origen: @_fuente).</span>
+                    }
+                    else
+                    {
+                        <span>Pendiente de configuración. Cargá una cuenta Gmail con App Password para habilitar el envío automático.</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_updatedAt))
+                    {
+                        <div class="small mt-1">Última actualización: @_updatedAt por @_updatedBy</div>
+                    }
+                </div>
+
+                <div class="row mb-3">
+                    <label class="col-sm-3 col-form-label">Nombre del remitente</label>
+                    <div class="col-sm-9">
+                        <input type="text" class="form-control" @bind="_remitenteNombre" placeholder="Club Vicentinos" />
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <label class="col-sm-3 col-form-label">Cuenta Gmail</label>
+                    <div class="col-sm-9">
+                        <input type="email" class="form-control" @bind="_gmailUser" placeholder="correo@gmail.com" />
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <label class="col-sm-3 col-form-label">App Password</label>
+                    <div class="col-sm-9">
+                        <input type="password" class="form-control" @bind="_gmailAppPassword" placeholder="Dejá vacío para mantener la actual" />
+                        @if (!string.IsNullOrWhiteSpace(_passwordMasked))
+                        {
+                            <div class="form-text">Actual guardada: <code>@_passwordMasked</code></div>
+                        }
+                        else
+                        {
+                            <div class="form-text">Generala en Cuenta Google → Seguridad → Contraseñas de aplicaciones (16 caracteres).</div>
+                        }
+                    </div>
+                </div>
+
+                <div class="row mb-4 align-items-center">
+                    <label class="col-sm-3 col-form-label" for="chkMailHabilitado">Envío habilitado</label>
+                    <div class="col-sm-9">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="chkMailHabilitado" @bind="_habilitado" />
+                            <label class="form-check-label" for="chkMailHabilitado">
+                                @(_habilitado ? "Activo" : "Pausado")
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <hr />
+
+                <div class="row mb-3 align-items-center">
+                    <label class="col-sm-3 col-form-label">Enviar prueba a</label>
+                    <div class="col-sm-6">
+                        <input type="email" class="form-control" @bind="_destinatarioPrueba" placeholder="@_seteos.Usuario" />
+                    </div>
+                    <div class="col-sm-3 mt-2 mt-sm-0">
+                        <button type="button" class="btn btn-outline-primary w-100" disabled="@_procesando" @onclick="ProbarEnvioAsync">
+                            <i class="bi bi-send me-1"></i>Probar envío
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="card-footer d-flex justify-content-between flex-wrap gap-2">
+            <a href="/administracion" class="btn btn-secondary">
+                <i class="bi bi-arrow-left me-1"></i>Volver
+            </a>
+            <button type="button" class="btn btn-primary" disabled="@(_procesando || _cargando)" @onclick="GuardarAsync">
+                @if (_procesando)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                }
+                else
+                {
+                    <i class="bi bi-check-lg me-1"></i>
+                }
+                Guardar configuración
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _cargando = true;
+    private bool _procesando = false;
+    private string _error = string.Empty;
+    private string _exito = string.Empty;
+
+    private bool _configurado = false;
+    private bool _habilitado = true;
+    private string _remitenteNombre = "Club Vicentinos";
+    private string _gmailUser = string.Empty;
+    private string _gmailAppPassword = string.Empty;
+    private string _passwordMasked = string.Empty;
+    private string _fuente = "ninguno";
+    private string _updatedAt = string.Empty;
+    private string _updatedBy = string.Empty;
+    private string _destinatarioPrueba = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!_seteos.EsAdmin)
+        {
+            _cargando = false;
+            return;
+        }
+
+        _destinatarioPrueba = _seteos.Usuario;
+        await CargarConfigAsync();
+    }
+
+    private async Task CargarConfigAsync()
+    {
+        _cargando = true;
+        _error = string.Empty;
+
+        try
+        {
+            var (ok, cfg, err) = await _mailServicio.ObtenerConfiguracionAsync();
+            if (!ok || cfg == null)
+            {
+                _error = err;
+                return;
+            }
+
+            _configurado = cfg.Configurado;
+            _habilitado = cfg.Habilitado;
+            _remitenteNombre = cfg.RemitenteNombre;
+            _gmailUser = cfg.GmailUser;
+            _passwordMasked = cfg.GmailAppPasswordMasked;
+            _fuente = cfg.Fuente;
+            _updatedAt = cfg.UpdatedAt;
+            _updatedBy = cfg.UpdatedBy;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private async Task GuardarAsync()
+    {
+        if (_procesando) return;
+        _procesando = true;
+        _error = string.Empty;
+        _exito = string.Empty;
+
+        try
+        {
+            var res = await _mailServicio.GuardarConfiguracionAsync(_gmailUser, _gmailAppPassword, _remitenteNombre, _habilitado);
+            if (res.Ok)
+            {
+                _exito = res.Message;
+                _gmailAppPassword = string.Empty;
+                await CargarConfigAsync();
+            }
+            else
+            {
+                _error = res.Message;
+            }
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    private async Task ProbarEnvioAsync()
+    {
+        if (_procesando) return;
+        _procesando = true;
+        _error = string.Empty;
+        _exito = string.Empty;
+
+        try
+        {
+            var res = await _mailServicio.ProbarEnvioAsync(_destinatarioPrueba, _gmailUser, _gmailAppPassword, _remitenteNombre);
+            if (res.Ok) _exito = res.Message;
+            else _error = res.Message;
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+}

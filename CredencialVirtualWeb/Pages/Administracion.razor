@@ -1,0 +1,265 @@
+@page "/administracion"
+@inject Seteos _seteos
+@inject ISociosServicio _sociosServicio
+@inject IUsuariosServicio _usuariosServicio
+
+<PageTitle>Administración</PageTitle>
+
+@if (string.Equals(_seteos.Usuario, "Anonimo", StringComparison.OrdinalIgnoreCase))
+{
+    <div class="admin-shell bg-white text-dark rounded-4 shadow-sm p-4">
+        <div class="alert alert-warning d-flex align-items-center justify-content-between mb-0">
+            <span><i class="bi bi-lock me-2"></i>Iniciá sesión como administrador para acceder a este panel.</span>
+            <a href="/login" class="btn btn-sm btn-primary">Ingresar</a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="admin-shell bg-white text-dark rounded-4 shadow-sm">
+        <header class="admin-header d-flex justify-content-between align-items-start flex-wrap gap-3">
+            <div>
+                <h1 class="admin-title">Administración</h1>
+                <p class="admin-subtitle">
+                    @_seteos.Usuario
+                    <span class="admin-role-pill">@ObtenerNombrePerfil(_seteos.Perfil)</span>
+                </p>
+            </div>
+            @if (_seteos.EsAdmin && !_cargandoResumen)
+            {
+                <div class="admin-kpi-strip">
+                    <span class="admin-kpi">
+                        <strong>@_totalSocios</strong> socios
+                    </span>
+                    @if (_altasPendientes + _fotosPendientes > 0)
+                    {
+                        <a href="/socios/aprobaciones" class="admin-kpi admin-kpi-alert text-decoration-none">
+                            <span class="admin-dot admin-dot-warn"></span>
+                            <strong>@(_altasPendientes + _fotosPendientes)</strong> pendientes
+                        </a>
+                    }
+                    else
+                    {
+                        <span class="admin-kpi admin-kpi-ok">
+                            <span class="admin-dot admin-dot-ok"></span>
+                            Al día
+                        </span>
+                    }
+                </div>
+            }
+        </header>
+
+        @if (_seteos.EsAdmin)
+        {
+            <section class="admin-section">
+                <div class="admin-section-label">Pendientes</div>
+                <a href="/socios/aprobaciones"
+                   class="admin-feature-tile text-decoration-none @(_altasPendientes + _fotosPendientes > 0 ? "has-pending" : "is-clear")">
+                    <div class="admin-tile-icon admin-icon-accent">
+                        <i class="bi bi-person-check"></i>
+                    </div>
+                    <div class="admin-tile-body">
+                        <div class="admin-tile-title">Aprobación de Socios y Fotos</div>
+                        <div class="admin-tile-desc">Asigná código, categoría y actividad a nuevos registros y revisá fotos nuevas.</div>
+                    </div>
+                    <div class="admin-tile-meta">
+                        @if (_cargandoResumen)
+                        {
+                            <span class="admin-pill admin-pill-muted">...</span>
+                        }
+                        else
+                        {
+                            @if (_altasPendientes > 0)
+                            {
+                                <span class="admin-pill admin-pill-danger">@_altasPendientes @(_altasPendientes == 1 ? "alta" : "altas")</span>
+                            }
+                            @if (_fotosPendientes > 0)
+                            {
+                                <span class="admin-pill admin-pill-info">@_fotosPendientes @(_fotosPendientes == 1 ? "foto" : "fotos")</span>
+                            }
+                            @if (_altasPendientes == 0 && _fotosPendientes == 0)
+                            {
+                                <span class="admin-pill admin-pill-ok">Al día</span>
+                            }
+                        }
+                        <i class="bi bi-chevron-right admin-chevron"></i>
+                    </div>
+                </a>
+            </section>
+        }
+
+        <section class="admin-section">
+            <div class="admin-section-label">Gestión</div>
+            <div class="row g-3">
+                <div class="col-12 col-md-6">
+                    <a href="/socios" class="admin-tile text-decoration-none">
+                        <div class="admin-tile-icon">
+                            <i class="bi bi-people"></i>
+                        </div>
+                        <div class="admin-tile-body">
+                            <div class="admin-tile-title">Socios</div>
+                            <div class="admin-tile-desc">Padrón, credenciales y estacionamiento</div>
+                        </div>
+                        <i class="bi bi-chevron-right admin-chevron"></i>
+                    </a>
+                </div>
+
+                <div class="col-12 col-md-6">
+                    <a href="/actividades" class="admin-tile text-decoration-none">
+                        <div class="admin-tile-icon">
+                            <i class="bi bi-trophy"></i>
+                        </div>
+                        <div class="admin-tile-body">
+                            <div class="admin-tile-title">Actividades</div>
+                            <div class="admin-tile-desc">Deportes y disciplinas habilitadas</div>
+                        </div>
+                        <i class="bi bi-chevron-right admin-chevron"></i>
+                    </a>
+                </div>
+
+                <div class="col-12 col-md-6">
+                    <a href="/categorias" class="admin-tile text-decoration-none">
+                        <div class="admin-tile-icon">
+                            <i class="bi bi-tags"></i>
+                        </div>
+                        <div class="admin-tile-body">
+                            <div class="admin-tile-title">Categorías</div>
+                            <div class="admin-tile-desc">Tipos de socio y acceso a estacionamiento</div>
+                        </div>
+                        <i class="bi bi-chevron-right admin-chevron"></i>
+                    </a>
+                </div>
+
+                <div class="col-12 col-md-6">
+                    <a href="/usuarios" class="admin-tile text-decoration-none">
+                        <div class="admin-tile-icon">
+                            <i class="bi bi-person-gear"></i>
+                        </div>
+                        <div class="admin-tile-body">
+                            <div class="admin-tile-title">Usuarios</div>
+                            <div class="admin-tile-desc">Cuentas internas y perfiles de acceso</div>
+                        </div>
+                        <i class="bi bi-chevron-right admin-chevron"></i>
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <section class="admin-section">
+            <div class="admin-section-label">Datos y Reportes</div>
+            <div class="row g-3">
+                <div class="col-12 col-md-6">
+                    <a href="/importar" class="admin-tile text-decoration-none">
+                        <div class="admin-tile-icon">
+                            <i class="bi bi-file-earmark-arrow-up"></i>
+                        </div>
+                        <div class="admin-tile-body">
+                            <div class="admin-tile-title">Importar de Sistema</div>
+                            <div class="admin-tile-desc">Cargar planillas Excel de saldos y padrón</div>
+                        </div>
+                        <i class="bi bi-chevron-right admin-chevron"></i>
+                    </a>
+                </div>
+
+                <div class="col-12 col-md-6">
+                    <a href="/exportar" class="admin-tile text-decoration-none">
+                        <div class="admin-tile-icon">
+                            <i class="bi bi-file-earmark-arrow-down"></i>
+                        </div>
+                        <div class="admin-tile-body">
+                            <div class="admin-tile-title">Exportar</div>
+                            <div class="admin-tile-desc">Descargar reporte de socios en Excel o CSV</div>
+                        </div>
+                        <i class="bi bi-chevron-right admin-chevron"></i>
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        @if (_seteos.EsAdmin)
+        {
+            <section class="admin-section">
+                <div class="admin-section-label">Sistema</div>
+                <div class="row g-3">
+                    <div class="col-12 col-md-6">
+                        <a href="/admin/correo" class="admin-tile text-decoration-none">
+                            <div class="admin-tile-icon">
+                                <i class="bi bi-envelope"></i>
+                            </div>
+                            <div class="admin-tile-body">
+                                <div class="admin-tile-title">Correo SMTP</div>
+                                <div class="admin-tile-desc">Configurar Gmail y probar envíos</div>
+                            </div>
+                            <i class="bi bi-chevron-right admin-chevron"></i>
+                        </a>
+                    </div>
+
+                    <div class="col-12 col-md-6">
+                        <a href="/backup" class="admin-tile text-decoration-none">
+                            <div class="admin-tile-icon">
+                                <i class="bi bi-database"></i>
+                            </div>
+                            <div class="admin-tile-body">
+                                <div class="admin-tile-title">Backup y Restauración</div>
+                                <div class="admin-tile-desc">Respaldo y recuperación de Firebase</div>
+                            </div>
+                            <i class="bi bi-chevron-right admin-chevron"></i>
+                        </a>
+                    </div>
+                </div>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    private bool _cargandoResumen = true;
+    private int _totalSocios = 0;
+    private int _altasPendientes = 0;
+    private int _fotosPendientes = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!_seteos.EsAdmin
+            && !string.IsNullOrWhiteSpace(_seteos.Usuario)
+            && !string.Equals(_seteos.Usuario, "Anonimo", StringComparison.OrdinalIgnoreCase))
+        {
+            var u = await _usuariosServicio.Leer(_seteos.Usuario);
+            if (u != null)
+            {
+                _seteos.Perfil = u.Perfil;
+            }
+        }
+
+        if (string.Equals(_seteos.Usuario, "Anonimo", StringComparison.OrdinalIgnoreCase))
+        {
+            _cargandoResumen = false;
+            return;
+        }
+
+        try
+        {
+            await _sociosServicio.verificarSocios();
+
+            if (_seteos.EsAdmin)
+            {
+                var todos = await _sociosServicio.ListarConKey();
+                _totalSocios = todos.Count(x => !x.Socio.EstaPendiente);
+                _altasPendientes = todos.Count(x => x.Socio.EstaPendiente);
+                _fotosPendientes = todos.Count(x => !x.Socio.EstaPendiente && x.Socio.TieneFotoPendiente);
+            }
+        }
+        finally
+        {
+            _cargandoResumen = false;
+        }
+    }
+
+    private static string ObtenerNombrePerfil(string? perfil) => perfil switch
+    {
+        "9" => "SuperUsuario",
+        "8" => "Administración",
+        "7" => "Manager",
+        _ => "Operador"
+    };
+}

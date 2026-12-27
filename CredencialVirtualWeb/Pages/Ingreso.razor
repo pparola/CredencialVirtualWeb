@@ -1,0 +1,542 @@
+@page "/ingreso"
+
+@inject ISociosServicio _sociosServicio
+@inject IVariablesServicio _variablesServicio
+@inject IMailServicio _mailServicio
+@inject NavigationManager _navigationManager
+@inject Seteos _seteos
+
+<PageTitle>Ingreso de Socios</PageTitle>
+
+<div class="card">
+    <div class="card-header">
+        <div class="h3 text-center mb-0">
+            @switch (_paso)
+            {
+                case PasoIngreso.Dni:
+                    <span>Ingreso / Registro de Socios</span>
+                    break;
+                case PasoIngreso.LoginPassword:
+                    <span>Ingresar a mi Credencial</span>
+                    break;
+                case PasoIngreso.ActivarPorMail:
+                    <span>Activar Acceso por Correo</span>
+                    break;
+                case PasoIngreso.Registro:
+                    <span>Registro de Nuevo Socio</span>
+                    break;
+            }
+        </div>
+    </div>
+
+    <div class="card-body">
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="alert alert-danger" style="white-space: pre-line;">@_error</div>
+        }
+        @if (!string.IsNullOrEmpty(_exito))
+        {
+            <div class="alert alert-success" style="white-space: pre-line;">@_exito</div>
+        }
+
+        @if (_paso == PasoIngreso.Dni)
+        {
+            <p class="text-muted text-center mb-3">
+                Ingresá tu DNI (sin puntos) para acceder a tu credencial o registrarte como nuevo socio.
+            </p>
+
+            <div class="row mb-3">
+                <label class="col-sm-3 col-form-label">DNI</label>
+                <div class="col-sm-9">
+                    <input type="text"
+                           inputmode="numeric"
+                           class="form-control"
+                           placeholder="Ej: 30123456"
+                           @bind="_dniInput"
+                           @onkeydown="OnDniKeyDown" />
+                </div>
+            </div>
+        }
+        else if (_paso == PasoIngreso.LoginPassword && _socioEncontrado != null)
+        {
+            <div class="alert alert-info mb-3">
+                <strong>@_socioEncontrado.Socio.Nombre</strong> (DNI @_socioEncontrado.Socio.Dni)
+                @if (!_socioEncontrado.Socio.EstaPendiente)
+                {
+                    <span class="badge bg-primary ms-2">Socio N.° @_socioEncontrado.Socio.Codigo</span>
+                }
+                else
+                {
+                    <span class="badge bg-warning text-dark ms-2">Pendiente de aprobación</span>
+                }
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-3 col-form-label">Contraseña</label>
+                <div class="col-sm-9">
+                    <input type="password"
+                           class="form-control"
+                           @bind="_passwordInput"
+                           @onkeydown="OnPasswordKeyDown" />
+                </div>
+            </div>
+
+            <div class="text-end">
+                <button type="button"
+                        class="btn btn-link btn-sm p-0"
+                        disabled="@_procesando"
+                        @onclick="EnviarMailRecuperoAsync">
+                    ¿Olvidaste tu contraseña? Enviarme mail de acceso
+                </button>
+            </div>
+        }
+        else if (_paso == PasoIngreso.ActivarPorMail && _socioEncontrado != null)
+        {
+            <div class="alert alert-info">
+                <h5 class="alert-heading mb-1">¡Hola @_socioEncontrado.Socio.Nombre!</h5>
+                <p class="mb-0">
+                    Ya figurás en el padrón del club
+                    @if (!_socioEncontrado.Socio.EstaPendiente)
+                    {
+                        <span> (Socio N.° <strong>@_socioEncontrado.Socio.Codigo</strong>)</span>
+                    }
+                    , pero todavía no creaste tu contraseña de acceso.
+                </p>
+            </div>
+
+            @if (string.IsNullOrWhiteSpace(_socioEncontrado.Socio.Mail))
+            {
+                <div class="alert alert-warning mb-0">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                    No tenemos un correo electrónico registrado en tu ficha. Comunicate con Administración para actualizar tu email y activar tu acceso.
+                </div>
+            }
+            else
+            {
+                <p class="mb-2">
+                    Te enviaremos un correo a <strong>@PasswordHasher.MaskEmail(_socioEncontrado.Socio.Mail)</strong> con:
+                </p>
+                <ul class="mb-3">
+                    <li>El enlace para <strong>crear tu contraseña</strong> (válido por 24 horas).</li>
+                    <li>El <strong>link directo de instalación</strong> de tu Credencial Virtual.</li>
+                </ul>
+            }
+        }
+        else if (_paso == PasoIngreso.Registro)
+        {
+            <div class="alert alert-info mb-3">
+                No encontramos el DNI <strong>@_nuevoSocio.Dni</strong> en el padrón. Completá tus datos para solicitar el alta.
+                Un administrador verificará tu solicitud y te asignará tu Código de Socio, Categoría y Actividad.
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-3 col-form-label">DNI</label>
+                <div class="col-sm-9">
+                    <input type="text" class="form-control" value="@_nuevoSocio.Dni" disabled />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-3 col-form-label">Nombre y Apellido</label>
+                <div class="col-sm-9">
+                    <input type="text" class="form-control" placeholder="Ej: Juan Pérez" @bind="_nuevoSocio.Nombre" required />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-3 col-form-label">Fecha de Nacimiento</label>
+                <div class="col-sm-9">
+                    <input type="date" class="form-control" @bind="_fechaNacimiento" />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-3 col-form-label">Email</label>
+                <div class="col-sm-9">
+                    <input type="email" class="form-control" placeholder="correo@ejemplo.com" @bind="_nuevoSocio.Mail" required />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-3 col-form-label">Teléfono</label>
+                <div class="col-sm-9">
+                    <input type="tel" class="form-control" placeholder="Ej: 1155551234" @bind="_nuevoSocio.Telefono" required />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-3 col-form-label">Contraseña</label>
+                <div class="col-sm-9">
+                    <input type="password" class="form-control" @bind="_registroPassword" required />
+                    <div class="form-text">Mínimo 6 caracteres.</div>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-3 col-form-label">Repetir Contraseña</label>
+                <div class="col-sm-9">
+                    <input type="password" class="form-control" @bind="_registroPasswordConfirm" required />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-3 col-form-label">Foto (opcional)</label>
+                <div class="col-sm-9">
+                    <InputFile class="form-control" accept="image/*" OnChange="OnFotoSeleccionada" />
+                    <div class="form-text">
+                        La foto que subas quedará en revisión y <strong>no se mostrará en tu credencial</strong> hasta que un administrador la apruebe.
+                    </div>
+                    @if (!string.IsNullOrEmpty(_estadoFoto))
+                    {
+                        <div class="small text-success mt-1">@_estadoFoto</div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="card-footer d-flex justify-content-between align-items-center flex-wrap gap-2">
+        @if (_paso == PasoIngreso.Dni)
+        {
+            <span></span>
+            <button type="button" class="btn btn-primary" disabled="@_procesando" @onclick="VerificarDniAsync">
+                @if (_procesando)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                }
+                else
+                {
+                    <i class="bi bi-arrow-right me-1"></i>
+                }
+                Continuar
+            </button>
+        }
+        else if (_paso == PasoIngreso.LoginPassword)
+        {
+            <button type="button" class="btn btn-secondary" disabled="@_procesando" @onclick="VolverADni">
+                <i class="bi bi-arrow-left me-1"></i>Cambiar DNI
+            </button>
+            <button type="button" class="btn btn-primary" disabled="@_procesando" @onclick="IngresarConPasswordAsync">
+                @if (_procesando)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                }
+                else
+                {
+                    <i class="bi bi-box-arrow-in-right me-1"></i>
+                }
+                Ingresar
+            </button>
+        }
+        else if (_paso == PasoIngreso.ActivarPorMail)
+        {
+            <button type="button" class="btn btn-secondary" disabled="@_procesando" @onclick="VolverADni">
+                <i class="bi bi-arrow-left me-1"></i>Cambiar DNI
+            </button>
+            @if (_socioEncontrado != null && !string.IsNullOrWhiteSpace(_socioEncontrado.Socio.Mail))
+            {
+                <button type="button" class="btn btn-primary" disabled="@_procesando" @onclick="EnviarMailRecuperoAsync">
+                    @if (_procesando)
+                    {
+                        <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-envelope-check me-1"></i>
+                    }
+                    Enviar correo de activación
+                </button>
+            }
+        }
+        else if (_paso == PasoIngreso.Registro)
+        {
+            <button type="button" class="btn btn-secondary" disabled="@_procesando" @onclick="VolverADni">
+                <i class="bi bi-arrow-left me-1"></i>Volver
+            </button>
+            <button type="button" class="btn btn-primary" disabled="@_procesando" @onclick="RegistrarSocioAsync">
+                @if (_procesando)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                }
+                else
+                {
+                    <i class="bi bi-person-plus me-1"></i>
+                }
+                Registrarme
+            </button>
+        }
+    </div>
+</div>
+
+@code {
+    private enum PasoIngreso
+    {
+        Dni,
+        LoginPassword,
+        ActivarPorMail,
+        Registro
+    }
+
+    private PasoIngreso _paso = PasoIngreso.Dni;
+    private bool _procesando = false;
+    private string _error = string.Empty;
+    private string _exito = string.Empty;
+
+    private string _dniInput = string.Empty;
+    private string _passwordInput = string.Empty;
+    private SocioConKey? _socioEncontrado;
+
+    private Socio _nuevoSocio = new Socio();
+    private DateTime _fechaNacimiento = DateTime.Now.Date.AddYears(-18);
+    private string _registroPassword = string.Empty;
+    private string _registroPasswordConfirm = string.Empty;
+    private IBrowserFile? _fotoSeleccionada;
+    private string _estadoFoto = string.Empty;
+
+    private async Task OnDniKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await VerificarDniAsync();
+    }
+
+    private async Task OnPasswordKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await IngresarConPasswordAsync();
+    }
+
+    private void VolverADni()
+    {
+        _paso = PasoIngreso.Dni;
+        _error = string.Empty;
+        _exito = string.Empty;
+        _passwordInput = string.Empty;
+        _socioEncontrado = null;
+        _fotoSeleccionada = null;
+        _estadoFoto = string.Empty;
+    }
+
+    private async Task VerificarDniAsync()
+    {
+        if (_procesando) return;
+        _error = string.Empty;
+        _exito = string.Empty;
+
+        var dni = PasswordHasher.NormalizeDni(_dniInput);
+        if (dni.Length < 6 || dni.Length > 10)
+        {
+            _error = "Ingresá un DNI válido (entre 6 y 10 dígitos, sin puntos).";
+            return;
+        }
+
+        _procesando = true;
+        try
+        {
+            _socioEncontrado = await _sociosServicio.LeerConKeyXDni(dni);
+            if (_socioEncontrado == null)
+            {
+                _nuevoSocio = new Socio { Dni = dni };
+                _registroPassword = string.Empty;
+                _registroPasswordConfirm = string.Empty;
+                _fotoSeleccionada = null;
+                _estadoFoto = string.Empty;
+                _paso = PasoIngreso.Registro;
+            }
+            else if (_socioEncontrado.Socio.TienePassword)
+            {
+                _passwordInput = string.Empty;
+                _paso = PasoIngreso.LoginPassword;
+            }
+            else
+            {
+                _paso = PasoIngreso.ActivarPorMail;
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = "Error al consultar tu DNI: " + ex.Message;
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    private async Task IngresarConPasswordAsync()
+    {
+        if (_procesando || _socioEncontrado == null) return;
+        _error = string.Empty;
+        _exito = string.Empty;
+
+        if (string.IsNullOrEmpty(_passwordInput))
+        {
+            _error = "Ingresá tu contraseña.";
+            return;
+        }
+
+        _procesando = true;
+        try
+        {
+            if (!PasswordHasher.VerifyPassword(_passwordInput, _socioEncontrado.Socio.PasswordHash))
+            {
+                _error = "Contraseña incorrecta. Verificá los datos o solicitá el mail de recupero.";
+                return;
+            }
+
+            await _variablesServicio.Guardar("SocioId", _socioEncontrado.Key);
+            _navigationManager.NavigateTo("/");
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    private async Task EnviarMailRecuperoAsync()
+    {
+        if (_procesando || _socioEncontrado == null) return;
+        _error = string.Empty;
+        _exito = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(_socioEncontrado.Socio.Mail))
+        {
+            _error = "No tenés un correo electrónico registrado. Contactá a Administración.";
+            return;
+        }
+
+        _procesando = true;
+        try
+        {
+            var token = PasswordHasher.GenerateActivationToken();
+            _socioEncontrado.Socio.ActivacionToken = token;
+            _socioEncontrado.Socio.ActivacionTokenExpira = PasswordHasher.FormatUtcExpiry(DateTime.UtcNow.AddHours(24));
+            _socioEncontrado.Socio.FModificacion = Helpers.DtoS(DateTime.Now);
+
+            await _sociosServicio.ModificarPorKey(_socioEncontrado.Key, _socioEncontrado.Socio);
+
+            var res = await _mailServicio.EnviarActivacionAsync(
+                _socioEncontrado.Key,
+                token,
+                _navigationManager.BaseUri);
+
+            if (res.Ok)
+            {
+                _exito = res.Message;
+            }
+            else
+            {
+                _error = res.Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = "Error al enviar el correo: " + ex.Message;
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    private void OnFotoSeleccionada(InputFileChangeEventArgs e)
+    {
+        _fotoSeleccionada = e.GetMultipleFiles().FirstOrDefault();
+        _estadoFoto = _fotoSeleccionada != null
+            ? $"Imagen seleccionada: {_fotoSeleccionada.Name} (se subirá al confirmar el registro)."
+            : string.Empty;
+    }
+
+    private async Task<string> SubirFotoPendienteAsync(IBrowserFile file, string dni)
+    {
+        var imageType = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
+        var resizedImageFile = await file.RequestImageFileAsync(imageType, 300, 300);
+        using var stream = resizedImageFile.OpenReadStream(maxAllowedSize: 5 * 1024 * 1024);
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        ms.Position = 0;
+
+        var auth = new FirebaseAuthProvider(new FirebaseConfig(_seteos.StorageApiKey));
+        var a = await auth.SignInWithEmailAndPasswordAsync(_seteos.StorageEmail, _seteos.StoragePassword);
+
+        var fileName = $"pendiente_{dni}_{DateTime.UtcNow:yyyyMMddHHmmss}.jpg";
+        var downloadUrl = await new FirebaseStorage(
+            _seteos.StorageBucket,
+            new FirebaseStorageOptions
+            {
+                AuthTokenAsyncFactory = () => Task.FromResult(a.FirebaseToken),
+                ThrowOnCancel = true
+            })
+            .Child(fileName)
+            .PutAsync(ms);
+
+        return downloadUrl;
+    }
+
+    private async Task RegistrarSocioAsync()
+    {
+        if (_procesando) return;
+        _error = string.Empty;
+        _exito = string.Empty;
+
+        var nombre = (_nuevoSocio.Nombre ?? string.Empty).Trim();
+        var mail = (_nuevoSocio.Mail ?? string.Empty).Trim();
+        var telefono = (_nuevoSocio.Telefono ?? string.Empty).Trim();
+
+        if (nombre.Length < 6) _error += "Ingresá tu nombre y apellido completo (mínimo 6 caracteres).\n";
+        if (string.IsNullOrWhiteSpace(mail) || !mail.Contains('@')) _error += "Ingresá un email válido.\n";
+        if (string.IsNullOrWhiteSpace(telefono)) _error += "Ingresá un teléfono de contacto.\n";
+        if (string.IsNullOrEmpty(_registroPassword) || _registroPassword.Length < 6)
+            _error += "La contraseña debe tener al menos 6 caracteres.\n";
+        if (_registroPassword != _registroPasswordConfirm)
+            _error += "Las contraseñas no coinciden.\n";
+
+        if (!string.IsNullOrEmpty(_error)) return;
+
+        _procesando = true;
+        try
+        {
+            var existente = await _sociosServicio.LeerConKeyXDni(_nuevoSocio.Dni);
+            if (existente != null)
+            {
+                _error = "Ya existe un registro con ese DNI. Volvé atrás e ingresá con tu DNI.";
+                return;
+            }
+
+            string fotoPendienteUrl = string.Empty;
+            if (_fotoSeleccionada != null)
+            {
+                fotoPendienteUrl = await SubirFotoPendienteAsync(_fotoSeleccionada, _nuevoSocio.Dni);
+            }
+
+            _nuevoSocio.Codigo = string.Empty; // Pendiente de aprobación administrativa
+            _nuevoSocio.Categoria = string.Empty; // Asignada por administración al aprobar
+            _nuevoSocio.Actividad = string.Empty; // Asignada por administración al aprobar
+            _nuevoSocio.Nombre = nombre;
+            _nuevoSocio.Mail = mail;
+            _nuevoSocio.Telefono = telefono;
+            _nuevoSocio.Nacimiento = Helpers.DtoS(_fechaNacimiento);
+            _nuevoSocio.Foto = string.Empty; // Nunca visible hasta aprobación
+            _nuevoSocio.FotoPendiente = fotoPendienteUrl;
+            _nuevoSocio.PasswordHash = PasswordHasher.HashPassword(_registroPassword);
+            _nuevoSocio.Usuario = "autoregistro";
+            _nuevoSocio.FAlta = Helpers.DtoS(DateTime.Now);
+            _nuevoSocio.FModificacion = Helpers.DtoS(DateTime.Now);
+
+            var key = await _sociosServicio.Agregar(_nuevoSocio);
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                _error = "No se pudo completar el registro. Intentá nuevamente.";
+                return;
+            }
+
+            await _variablesServicio.Guardar("SocioId", key);
+            _navigationManager.NavigateTo("/");
+        }
+        catch (Exception ex)
+        {
+            _error = "Error al registrar tus datos: " + ex.Message;
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+}

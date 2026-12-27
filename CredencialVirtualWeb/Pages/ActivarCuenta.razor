@@ -1,0 +1,169 @@
+@page "/activar-cuenta/{Id}/{Token}"
+
+@inject ISociosServicio _sociosServicio
+@inject IVariablesServicio _variablesServicio
+@inject NavigationManager _navigationManager
+
+<PageTitle>Activar Cuenta</PageTitle>
+
+@if (_cargando)
+{
+    <div class="alert alert-info">Validando enlace de activación...</div>
+}
+else if (!_tokenValido || _socio == null)
+{
+    <div class="card">
+        <div class="card-header">
+            <div class="h3 text-center mb-0">Enlace inválido o expirado</div>
+        </div>
+        <div class="card-body">
+            <div class="alert alert-danger mb-0">
+                @_error
+            </div>
+        </div>
+        <div class="card-footer text-end">
+            <a href="/ingreso" class="btn btn-primary">
+                <i class="bi bi-arrow-left me-1"></i>Solicitar un nuevo correo
+            </a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="card">
+        <div class="card-header">
+            <div class="h3 text-center mb-0">Crear Contraseña de Acceso</div>
+        </div>
+
+        <div class="card-body">
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="alert alert-danger" style="white-space: pre-line;">@_error</div>
+            }
+
+            <div class="alert alert-info mb-3">
+                <strong>@_socio.Nombre</strong> (DNI @_socio.Dni)
+                @if (!_socio.EstaPendiente)
+                {
+                    <span class="badge bg-primary ms-2">Socio N.° @_socio.Codigo</span>
+                }
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-3 col-form-label">Nueva Contraseña</label>
+                <div class="col-sm-9">
+                    <input type="password" class="form-control" @bind="_password" required />
+                    <div class="form-text">Mínimo 6 caracteres.</div>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-3 col-form-label">Repetir Contraseña</label>
+                <div class="col-sm-9">
+                    <input type="password" class="form-control" @bind="_passwordConfirm" required />
+                </div>
+            </div>
+        </div>
+
+        <div class="card-footer d-flex justify-content-end gap-2">
+            <a href="/ingreso" class="btn btn-secondary">Cancelar</a>
+            <button type="button" class="btn btn-primary" disabled="@_procesando" @onclick="GuardarPasswordAsync">
+                @if (_procesando)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                }
+                else
+                {
+                    <i class="bi bi-check-lg me-1"></i>
+                }
+                Guardar y ver mi Credencial
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string Id { get; set; } = string.Empty;
+    [Parameter] public string Token { get; set; } = string.Empty;
+
+    private bool _cargando = true;
+    private bool _tokenValido = false;
+    private bool _procesando = false;
+    private string _error = string.Empty;
+
+    private Socio? _socio;
+    private string _password = string.Empty;
+    private string _passwordConfirm = string.Empty;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _cargando = true;
+        _tokenValido = false;
+        _error = string.Empty;
+
+        try
+        {
+            var item = await _sociosServicio.LeerConKeyXKey(Id);
+            if (item == null)
+            {
+                _error = "No encontramos la ficha del socio asociada a este enlace.";
+                return;
+            }
+
+            if (!PasswordHasher.IsTokenValid(item.Socio.ActivacionToken, Token, item.Socio.ActivacionTokenExpira))
+            {
+                _error = "Este enlace de activación venció o ya fue utilizado. Solicitá uno nuevo desde Ingreso.";
+                return;
+            }
+
+            _socio = item.Socio;
+            _tokenValido = true;
+        }
+        catch (Exception ex)
+        {
+            _error = "Error al validar el enlace: " + ex.Message;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private async Task GuardarPasswordAsync()
+    {
+        if (_procesando || _socio == null) return;
+        _error = string.Empty;
+
+        if (string.IsNullOrEmpty(_password) || _password.Length < 6)
+        {
+            _error = "La contraseña debe tener al menos 6 caracteres.";
+            return;
+        }
+        if (_password != _passwordConfirm)
+        {
+            _error = "Las contraseñas no coinciden.";
+            return;
+        }
+
+        _procesando = true;
+        try
+        {
+            _socio.PasswordHash = PasswordHasher.HashPassword(_password);
+            _socio.ActivacionToken = string.Empty;
+            _socio.ActivacionTokenExpira = string.Empty;
+            _socio.FModificacion = Helpers.DtoS(DateTime.Now);
+
+            await _sociosServicio.ModificarPorKey(Id, _socio);
+            await _variablesServicio.Guardar("SocioId", Id);
+            _navigationManager.NavigateTo("/");
+        }
+        catch (Exception ex)
+        {
+            _error = "No se pudo guardar la contraseña: " + ex.Message;
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+}

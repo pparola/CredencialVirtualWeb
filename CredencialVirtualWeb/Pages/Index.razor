@@ -1,0 +1,295 @@
+@page "/"
+@page "/{Id?}"
+@inject ISociosServicio _sociosServicio
+@inject IVariablesServicio _variablesServicio
+@inject ITokenServicio _tokenServicio
+@inject ICategoriasServicio _categoriasServicio
+@inject IActividadesServicio _actividadesServicio
+@inject IEstacionamientosServicio _estacionamientosServicio
+@inject NavigationManager _navigationManager
+@inject Seteos _seteos
+
+<PageTitle>Credencial Virtual</PageTitle>
+
+@if (socio != null)
+{
+    <div class="carnet-wrapper">
+        @if (socio.EstaPendiente)
+        {
+            <div class="carnet-card">
+                <div class="carnet-hero carnet-hero-compact">
+                    <div class="carnet-hero-top">
+                        <div class="carnet-brand">
+                            <img src="/img/splash.svg" class="carnet-logo" alt="Escudo" />
+                            <div>
+                                <div class="carnet-brand-title">@_seteos.ClubNombre</div>
+                                <div class="carnet-brand-sub">Credencial Virtual</div>
+                            </div>
+                        </div>
+                        <span class="carnet-code-badge">PENDIENTE</span>
+                    </div>
+                </div>
+                <div class="carnet-stripe"></div>
+
+                <div class="carnet-body pt-3">
+                    <div class="alert alert-warning text-center mb-3">
+                        <i class="bi bi-hourglass-split me-2"></i>
+                        <strong>Solicitud pendiente de aprobación administrativa</strong>
+                        <div class="small mt-1">
+                            Tu registro fue recibido. Cuando un administrador verifique tus datos y te asigne tu Código de Socio, tu credencial se habilitará automáticamente.
+                        </div>
+                    </div>
+
+                    <ul class="list-group list-group-flush mb-2">
+                        <li class="list-group-item px-0 d-flex justify-content-between">
+                            <span class="text-muted">Nombre</span>
+                            <strong class="text-end">@socio.Nombre</strong>
+                        </li>
+                        <li class="list-group-item px-0 d-flex justify-content-between">
+                            <span class="text-muted">DNI</span>
+                            <strong>@socio.Dni</strong>
+                        </li>
+                        <li class="list-group-item px-0 d-flex justify-content-between">
+                            <span class="text-muted">Email</span>
+                            <span class="text-end text-break ms-2">@socio.Mail</span>
+                        </li>
+                        <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                            <span class="text-muted">Foto</span>
+                            @if (socio.TieneFotoPendiente)
+                            {
+                                <span class="badge bg-warning text-dark">Enviada — en revisión</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary">Sin foto cargada</span>
+                            }
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="carnet-footer">
+                    <a href="/mi-foto" class="btn btn-outline-primary btn-sm">
+                        <i class="bi bi-camera me-1"></i>Subir / Actualizar foto
+                    </a>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CerrarSesionSocioAsync">
+                        <i class="bi bi-box-arrow-right me-1"></i>Cerrar sesión
+                    </button>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="carnet-card">
+                <div class="carnet-hero">
+                    <div class="carnet-hero-top">
+                        <div class="carnet-brand">
+                            <img src="/img/splash.svg" class="carnet-logo" alt="Escudo" />
+                            <div>
+                                <div class="carnet-brand-title">@_seteos.ClubNombre</div>
+                                <div class="carnet-brand-sub">Credencial Virtual</div>
+                            </div>
+                        </div>
+                        <span class="carnet-code-badge">SOCIO #@socio.Codigo</span>
+                    </div>
+                </div>
+                <div class="carnet-stripe"></div>
+
+                <div class="carnet-avatar-wrap">
+                    @if (!string.IsNullOrEmpty(socio.Foto) && Uri.TryCreate(socio.Foto, UriKind.Absolute, out _))
+                    {
+                        <img src="@socio.Foto" class="carnet-avatar" alt="Foto del socio" />
+                    }
+                    else
+                    {
+                        <div class="carnet-avatar-placeholder" title="Sin foto aprobada">
+                            <i class="bi bi-person-fill"></i>
+                        </div>
+                    }
+                </div>
+
+                <div class="carnet-body">
+                    <div class="carnet-name">@socio.Nombre</div>
+
+                    <div class="carnet-tags">
+                        @if (categoria != null)
+                        {
+                            <span class="carnet-tag carnet-tag-blue">
+                                <i class="bi bi-tag-fill"></i>@categoria.Nombre
+                            </span>
+                        }
+                        @if (actividad != null)
+                        {
+                            <span class="carnet-tag carnet-tag-orange">
+                                <i class="bi bi-trophy-fill"></i>@actividad.Nombre
+                            </span>
+                        }
+                    </div>
+
+                    @if (socio.TieneFotoPendiente)
+                    {
+                        <div class="alert alert-info py-2 small text-center mb-3">
+                            <i class="bi bi-clock-history me-1"></i>
+                            Tenés una foto nueva en revisión. Se mostrará aquí cuando sea aprobada.
+                        </div>
+                    }
+
+                    <div class="carnet-parking @(estacionamientoHabilitado ? "carnet-parking-ok" : "carnet-parking-no")">
+                        <i class="bi bi-car-front-fill" style="font-size: 1.15rem;"></i>
+                        <span>@estacionamiento</span>
+                    </div>
+
+                    @if (estacionamientoHabilitado)
+                    {
+                        <div class="carnet-token-box">
+                            <div class="carnet-token-label">Token de acceso</div>
+                            <div class="carnet-token-value">@token</div>
+                        </div>
+                    }
+                </div>
+
+                <div class="carnet-footer">
+                    <a href="/mi-foto" class="btn btn-outline-primary btn-sm">
+                        <i class="bi bi-camera me-1"></i>Actualizar mi foto
+                    </a>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CerrarSesionSocioAsync">
+                        <i class="bi bi-box-arrow-right me-1"></i>Cambiar de socio
+                    </button>
+                </div>
+            </div>
+        }
+    </div>
+}
+else
+{
+    @if (string.IsNullOrEmpty(Mensaje))
+    {
+        <div class="carnet-wrapper">
+            <div class="carnet-card">
+                <div class="carnet-hero carnet-hero-compact">
+                    <div class="carnet-hero-top">
+                        <div class="carnet-brand">
+                            <img src="/img/splash.svg" class="carnet-logo" alt="Escudo" />
+                            <div>
+                                <div class="carnet-brand-title">@_seteos.ClubNombre</div>
+                                <div class="carnet-brand-sub">Credencial Virtual</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="carnet-stripe"></div>
+
+                <div class="carnet-body text-center pt-4 pb-4">
+                    <p class="h5 fw-semibold text-dark mb-2">Bienvenido a tu Credencial</p>
+                    <p class="text-muted small mb-4">
+                        Ingresá con tu DNI para ver tu credencial digital o registrarte como nuevo socio.
+                    </p>
+                    <div class="d-grid gap-2">
+                        <a href="/ingreso" class="btn btn-primary btn-lg">
+                            <i class="bi bi-person-badge me-2"></i>Ingresar / Registrarme
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    else if (Mensaje == "Cargando...")
+    {
+        <div class="alert alert-info">@Mensaje</div>
+    }
+    else
+    {
+        <div class="alert alert-danger">@Mensaje</div>
+    }
+}
+
+@code {
+    private Socio? socio { get; set; }
+    private Categoria? categoria { get; set; }
+    private Actividad? actividad { get; set; }
+
+    [Parameter]
+    public string? Id { get; set; }
+
+    private string estacionamiento { get; set; } = "";
+    private string Mensaje { get; set; } = "Cargando...";
+    private string token = "";
+    private bool estacionamientoHabilitado { get; set; } = false;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            var resolvedId = !string.IsNullOrWhiteSpace(Id)
+                ? Id.Trim()
+                : await _variablesServicio.Leer("SocioId");
+
+            if (!string.IsNullOrEmpty(resolvedId))
+            {
+                socio = await _sociosServicio.LeerXKey(resolvedId);
+
+                if (socio == null)
+                {
+                    Mensaje = "Socio No Encontrado!";
+                }
+                else
+                {
+                    await _variablesServicio.Guardar("SocioId", resolvedId);
+                    categoria = string.IsNullOrWhiteSpace(socio.Categoria)
+                        ? null
+                        : await _categoriasServicio.Leer(socio.Categoria);
+                    actividad = string.IsNullOrWhiteSpace(socio.Actividad)
+                        ? null
+                        : await _actividadesServicio.Leer(socio.Actividad);
+
+                    if (!socio.EstaPendiente)
+                    {
+                        estacionamiento = await ObtenerEstadoEstacionamiento(socio);
+                        estacionamientoHabilitado = !estacionamiento.ToLower().Contains("no habilitado");
+                        token = estacionamientoHabilitado ? _tokenServicio.CalculatToken() : "";
+                    }
+                    else
+                    {
+                        estacionamiento = "";
+                        estacionamientoHabilitado = false;
+                        token = "";
+                    }
+
+                    Mensaje = "";
+                }
+            }
+            else
+            {
+                socio = null;
+                Mensaje = "";
+            }
+        }
+        catch
+        {
+            Mensaje = "Se produjo un Error en Comunicación!";
+        }
+    }
+
+    private async Task CerrarSesionSocioAsync()
+    {
+        await _variablesServicio.Guardar("SocioId", string.Empty);
+        socio = null;
+        _navigationManager.NavigateTo("/ingreso");
+    }
+
+    private async Task<string> ObtenerEstadoEstacionamiento(Socio socio)
+    {
+        var estacionamientoVigente = await _estacionamientosServicio.LeerVigente(socio);
+        if (estacionamientoVigente != null)
+        {
+            return $"Estacionamiento Habilitado hasta {Helpers.StoD(estacionamientoVigente.Hasta):dd/MM/yy}";
+        }
+
+        DateTime hoy = DateTime.Now.Date;
+        if (hoy.Month == 1)
+        {
+            return "Estacionamiento Libre por Receso";
+        }
+
+        return "Estacionamiento No Habilitado";
+    }
+}

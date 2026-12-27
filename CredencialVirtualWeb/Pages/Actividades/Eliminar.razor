@@ -1,0 +1,109 @@
+@page "/actividades/eliminar/{codigo}"
+
+@inject IActividadesServicio _actividadesServicio
+@inject Seteos _seteos
+@inject NavigationManager _navigationManager
+
+@if (_sinPermiso)
+{
+    <div class="alert alert-danger">@Mensaje</div>
+}
+else if (_cargando)
+{
+    <div class="alert alert-info">Cargando...</div>
+}
+else
+{
+    <div class="card">
+        <div class="card-header">
+            <div class="h3 text-center mb-0">Eliminar Actividad</div>
+        </div>
+
+        <div class="card-body">
+            @if (!string.IsNullOrEmpty(Mensaje))
+            {
+                <div class="alert alert-danger" style="white-space: pre-line;">@Mensaje</div>
+            }
+
+            <div class="alert alert-warning d-flex align-items-center mb-3">
+                <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                <span>¿Confirmás que deseás eliminar esta actividad? Esta acción no se puede deshacer.</span>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-2 col-form-label">Código</label>
+                <div class="col-sm-10">
+                    <input type="text" class="form-control" @bind-value="@actividad.Codigo" disabled />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <label class="col-sm-2 col-form-label">Nombre</label>
+                <div class="col-sm-10">
+                    <input type="text" class="form-control" @bind-value="@actividad.Nombre" disabled />
+                </div>
+            </div>
+        </div>
+
+        <div class="card-footer d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-secondary" disabled="@_procesando" @onclick="@Cancelar">
+                <i class="bi bi-x-lg me-1"></i>Cancelar
+            </button>
+            <button type="button" class="btn btn-danger" disabled="@_procesando" @onclick="@Aceptar">
+                @if (_procesando)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                }
+                else
+                {
+                    <i class="bi bi-trash me-1"></i>
+                }
+                Eliminar
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string? codigo { get; set; }
+    private Actividad actividad { get; set; } = new Actividad();
+    private string Mensaje { get; set; } = "";
+    private bool _sinPermiso = false;
+    private bool _cargando = true;
+    private bool _procesando = false;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_seteos.Usuario == "Anonimo")
+        {
+            _sinPermiso = true;
+            Mensaje = "No tiene permiso de Ingreso a esta tarea!";
+            _cargando = false;
+            return;
+        }
+
+        _cargando = true;
+        Actividad? aux = await _actividadesServicio.Leer(codigo ?? "");
+        if (aux != null) actividad = aux;
+        _cargando = false;
+    }
+
+    private async Task Aceptar()
+    {
+        if (_procesando) return;
+        _procesando = true;
+        Mensaje = string.Empty;
+
+        try
+        {
+            await _actividadesServicio.Eliminar(actividad.Codigo);
+            _navigationManager.NavigateTo("/actividades");
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    private void Cancelar() => _navigationManager.NavigateTo("/actividades");
+}

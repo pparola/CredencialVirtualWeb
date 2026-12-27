@@ -1,0 +1,68 @@
+@page "/login"
+
+@inject IUsuariosServicio _usuariosServicio
+@inject Seteos _seteos
+@inject NavigationManager _navigationManager
+
+<div class="card">
+    <div class="card-header">
+        <p class="h3 text-center">Ingreso al Sistema</p>
+    </div>
+    <div class="card-body">
+        <div class="mb-3 row">
+            <label class="col-sm-2 col-form-label">Email</label>
+            <div class="col-sm-10">
+              <input type="text" class="form-control" @bind-value="@usuario.Codigo">
+            </div>
+        </div>
+
+        <div class="mb-3 row">
+            <label class="col-sm-2 col-form-label">Password</label>
+            <div class="col-sm-10">
+                <input type="password" class="form-control" @bind-value="@usuario.Password">
+            </div>
+        </div>
+    </div>
+
+    <div class="card-footer text-end">
+        <button class="btn btn-primary" @onclick="login">Aceptar</button>
+    </div>
+
+</div>
+@if (Mensaje != string.Empty)
+{
+    <br />
+
+    <div class="alert alert-danger">
+        <p>@Mensaje</p>
+    </div>
+}
+
+
+@code {
+    private Usuario usuario { get; set; } = new Usuario();
+    private string Mensaje { get; set; } = "";
+
+    private async Task login()
+    {
+
+        await _usuariosServicio.verificarUsuarioAdmin();
+
+        Usuario? usuarioEncontrado = await _usuariosServicio.Leer(usuario.Codigo);
+        if(usuarioEncontrado != null)
+        {
+            if(usuarioEncontrado.Password == usuario.Password)
+            {
+                _seteos.Usuario = usuarioEncontrado.Codigo;
+                _seteos.Perfil = usuarioEncontrado.Perfil;
+                _seteos.AdminPassword = usuarioEncontrado.Password;
+                _navigationManager.NavigateTo("/administracion");
+            }
+        }
+
+        if(_seteos.Usuario == "Anonimo")
+        {
+            Mensaje = "Usuario o Password Erroneo!";
+        }
+   }
+}
