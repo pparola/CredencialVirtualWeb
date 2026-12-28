@@ -34,6 +34,7 @@ CredencialVirtualWeb/
 ├── CredencialVirtualWeb.Tests/     # Suite de pruebas unitarias xUnit (.NET 9 referenciando Shared y Services)
 ├── functions/                      # Firebase Cloud Function Gen2 (Node.js 22) — endpoint HTTP mailApi (Nodemailer)
 ├── openspec/                       # Especificaciones y reportes SDD archivados
+├── docs/figma/                     # Vistas previas PNG y enlace al archivo editable de Figma
 ├── firebase.json                   # Hosting + Functions + rewrite /api/mail/** -> mailApi
 └── LICENSE.txt                     # Licencia MIT
 ```
